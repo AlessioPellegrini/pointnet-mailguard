@@ -6,7 +6,7 @@ Monitor your mail server and any IP address against DNSBL blacklists — two ind
 **Tags:** security, blacklist, monitor, dnsbl, email deliverability  
 **Requires at least:** WordPress 7.0  
 **Tested up to:** 7.1  
-**Stable tag:** 1.9.9
+**Stable tag:** 1.9.10
 **Requires PHP:** 8.3  
 **License:** GPLv2 or later — see [LICENSE](LICENSE)
 
@@ -158,6 +158,9 @@ Planned improvements for upcoming releases:
 - **WordPress.org Submission Checklist** — when publishing to WordPress.org SVN, simply remove `includes/class-updater.php` and the `Update URI` header in `pointnet-mailguard.php` to let official WordPress.org infrastructure handle updates natively.
 
 ## Changelog
+
+### 1.9.10
+* **Fixed**: The GitHub updater refreshes when WordPress rebuilds its update list, also contributes updates when WordPress reads the list, and bypasses its cache on manual rechecks. Both GitHub tags and Releases remain supported.
 
 ### 1.9.9
 * **Security**: Manual and IMAP report imports treat input as bytes, not local file paths. Reports are limited to 8 MiB before decompression and 15 MiB afterward.

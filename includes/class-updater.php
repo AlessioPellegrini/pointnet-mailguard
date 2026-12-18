@@ -12,33 +12,61 @@ class PN_Mailguard_Updater {
 
     private const GITHUB_REPO   = 'AlessioPellegrini/pointnet-mailguard';
     private const TRANSIENT_KEY = 'pn_mailguard_github_release';
-    private const CACHE_TTL     = 43200; // 12 hours
+    private const CACHE_TTL     = 3600; // 1 hour
+
+    private static bool $manual_recheck = false;
+    private static bool $fetched_this_request = false;
+    private static ?array $request_release = null;
 
     /**
      * Hook updater into WordPress.
      */
     public static function init(): void {
-        add_filter('pre_set_site_transient_update_plugins', [__CLASS__, 'check_update']);
+        add_filter('pre_set_site_transient_update_plugins', [__CLASS__, 'check_update_force']);
+        add_filter('site_transient_update_plugins',         [__CLASS__, 'check_update']);
         add_filter('plugins_api',                            [__CLASS__, 'plugin_info'], 20, 3);
         add_filter('upgrader_source_selection',             [__CLASS__, 'fix_folder_name'], 10, 4);
         add_action('upgrader_process_complete',             [__CLASS__, 'clear_cache'], 10, 2);
+        add_action('admin_init',                            [__CLASS__, 'handle_admin_recheck'], 1);
+    }
+
+    /** Invalidate the GitHub cache before WordPress handles a manual recheck. */
+    public static function handle_admin_recheck(): void {
+        if (!current_user_can('update_plugins')) {
+            return;
+        }
+
+        // This only refreshes cached public release metadata, not plugin files.
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
+        $manual = !empty($_GET['force-check']);
+        foreach ([$_GET, $_POST] as $input) {
+            if (isset($input['action']) && is_string($input['action']) && 'do-core-recheck' === sanitize_key(wp_unslash($input['action']))) {
+                $manual = true;
+            }
+        }
+        // phpcs:enable
+
+        if ($manual) {
+            self::$manual_recheck = true;
+            delete_site_transient(self::TRANSIENT_KEY);
+        }
     }
 
     /**
      * Retrieve the latest release or git tag from GitHub API with transient caching.
      */
     public static function get_latest_release(bool $force_refresh = false): ?array {
-        if (!$force_refresh && !empty($_GET['force-check'])) {
-            $force_refresh = true;
+        // WordPress can read and write its update list several times per request.
+        if (self::$fetched_this_request) {
+            return self::$request_release;
         }
 
-        if (!$force_refresh) {
-            $cached = get_site_transient(self::TRANSIENT_KEY);
-            if ($cached !== false && is_array($cached)) {
-                return $cached;
-            }
+        $cached = get_site_transient(self::TRANSIENT_KEY);
+        if (!$force_refresh && !self::$manual_recheck && is_array($cached) && !empty($cached['tag_name'])) {
+            return $cached;
         }
 
+        self::$fetched_this_request = true;
         $user_agent = 'WordPress/' . get_bloginfo('version') . '; PointNetMailGuard/' . PN_MAILGUARD_VERSION . '; ' . home_url();
 
         // 1. Check formal GitHub Releases
@@ -64,7 +92,7 @@ class PN_Mailguard_Updater {
         }
 
         // 2. Also check Git Tags in case tags were pushed without creating a formal GitHub release
-        $tags_url = 'https://api.github.com/repos/' . self::GITHUB_REPO . '/tags';
+        $tags_url = 'https://api.github.com/repos/' . self::GITHUB_REPO . '/tags?per_page=100';
         $tags_res = wp_remote_get($tags_url, [
             'timeout'    => 10,
             'user-agent' => $user_agent,
@@ -95,18 +123,24 @@ class PN_Mailguard_Updater {
         }
 
         set_site_transient(self::TRANSIENT_KEY, $best_release, self::CACHE_TTL);
-        return $best_release;
+        self::$request_release = $best_release;
+        return self::$request_release;
+    }
+
+    /** Bypass GitHub cache when WordPress rebuilds its plugin update list. */
+    public static function check_update_force($transient) {
+        return self::check_update($transient, true);
     }
 
     /**
      * Check if a newer release is available and inject it into WordPress update transient.
      */
-    public static function check_update($transient) {
+    public static function check_update($transient, bool $force_refresh = false) {
         if (!is_object($transient)) {
             return $transient;
         }
 
-        $release = self::get_latest_release();
+        $release = self::get_latest_release($force_refresh);
         if (!$release) {
             return $transient;
         }
@@ -138,9 +172,17 @@ class PN_Mailguard_Updater {
         ];
 
         if (version_compare($latest_ver, PN_MAILGUARD_VERSION, '>')) {
+            if (!isset($transient->response) || !is_array($transient->response)) {
+                $transient->response = [];
+            }
             $transient->response[$plugin_file] = $item;
+            unset($transient->no_update[$plugin_file]);
         } else {
+            if (!isset($transient->no_update) || !is_array($transient->no_update)) {
+                $transient->no_update = [];
+            }
             $transient->no_update[$plugin_file] = $item;
+            unset($transient->response[$plugin_file]);
         }
 
         return $transient;
@@ -223,5 +265,7 @@ class PN_Mailguard_Updater {
      */
     public static function clear_cache($upgrader, array $hook_extra = []): void {
         delete_site_transient(self::TRANSIENT_KEY);
+        self::$fetched_this_request = false;
+        self::$request_release = null;
     }
 }
