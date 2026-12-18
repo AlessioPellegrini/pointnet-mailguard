@@ -9,155 +9,23 @@ if (!defined('ABSPATH')) exit;
  * Uses SimpleXML when available, with a zero-dependency fallback parser.
  *
  * Usage:
- *   $result = PN_Mailguard_Dmarc_Parser::parse($filePathOrBinaryString);
+ *   $result = PN_Mailguard_Dmarc_Parser::parse($reportBytes);
  */
 class PN_Mailguard_Dmarc_Parser {
 
-    const int MAX_UNCOMPRESSED_BYTES = 15728640; // 15 MB limit against decompression bombs
-
-    /**
-     * Parse a DMARC aggregate report from file path or binary/string content.
-     *
-     * @param string $input File path or file content string
-     * @return array Result array with success flag, metadata, policy, records and summary statistics
-     */
+    /** Parse report bytes; the input is never treated as a path. */
     public static function parse(string $input): array {
-        if (empty($input)) {
-            return self::error_response('Empty input provided to DMARC parser.');
-        }
-
-        // If input is a path to an existing file, read its content
-        $content = $input;
-        if (@is_file($input)) {
-            $file_content = @file_get_contents($input);
-            if ($file_content === false) {
-                return self::error_response('Unable to read DMARC report file: ' . esc_html($input));
-            }
-            $content = $file_content;
-        }
-
-        // Decompress content if needed
-        $xml_content = self::decompress($content);
-        if ($xml_content === false) {
-            return self::error_response('Failed to decompress DMARC report. Format must be XML, GZIP (.gz/.xml.gz) or ZIP (.zip), and uncompressed size must be under 15 MB.');
-        }
-
-        // Parse XML string safely
-        return self::parse_xml($xml_content);
+        $document = PN_Mailguard_Report_Input::unpack($input);
+        return $document === false
+            ? self::error_response('Invalid DMARC report or size limit exceeded.')
+            : self::parse_document($document);
     }
 
-    /**
-     * Attempt decompression on binary data (GZIP, ZIP, or plain XML).
-     *
-     * @param string $data Raw content bytes
-     * @return string|false Uncompressed XML string or false on failure
-     */
-    public static function decompress(string $data): string|false {
-        $raw = ltrim($data);
-        $max_bytes = (int) apply_filters('pn_mailguard_max_uncompressed_bytes', self::MAX_UNCOMPRESSED_BYTES);
-
-        // Check if already XML
-        if (str_starts_with($raw, '<?xml') || str_contains($raw, '<feedback')) {
-            return strlen($data) <= $max_bytes ? $data : false;
-        }
-
-        // 1. GZIP check (magic bytes \x1f\x8b)
-        $gz_pos = strpos($data, "\x1f\x8b");
-        if ($gz_pos !== false) {
-            $gz_data = substr($data, $gz_pos);
-            if (function_exists('gzdecode')) {
-                $decompressed = @gzdecode($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-            if (function_exists('gzinflate') && strlen($gz_data) > 10) {
-                $decompressed = @gzinflate(substr($gz_data, 10), $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-                $decompressed = @gzinflate($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-            if (function_exists('gzuncompress')) {
-                $decompressed = @gzuncompress($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-        }
-
-        // 2. ZIP check (magic bytes PK\x03\x04)
-        $zip_pos = strpos($data, "PK\x03\x04");
-        if ($zip_pos !== false) {
-            $zip_data = substr($data, $zip_pos);
-
-            // Method A: ZipArchive if extension enabled
-            if (class_exists('ZipArchive')) {
-                $tmp = tempnam(sys_get_temp_dir(), 'dmarc_zip_');
-                if ($tmp !== false) {
-                    file_put_contents($tmp, $zip_data);
-                    $zip = new ZipArchive();
-                    $xml = false;
-
-                    if ($zip->open($tmp) === true) {
-                        for ($i = 0; $i < $zip->numFiles; $i++) {
-                            $stat = $zip->statIndex($i);
-                            if ($stat && isset($stat['size']) && $stat['size'] > $max_bytes) {
-                                $zip->close();
-                                wp_delete_file($tmp);
-                                return false;
-                            }
-                            $filename = $zip->getNameIndex($i);
-                            if (preg_match('/\.xml$/i', $filename) || str_contains($filename, 'xml')) {
-                                $xml = $zip->getFromIndex($i);
-                                break;
-                            }
-                        }
-                        if ($xml === false && $zip->numFiles > 0) {
-                            $stat = $zip->statIndex(0);
-                            if ($stat && isset($stat['size']) && $stat['size'] > $max_bytes) {
-                                $zip->close();
-                                wp_delete_file($tmp);
-                                return false;
-                            }
-                            // Fallback: get first file in zip
-                            $xml = $zip->getFromIndex(0);
-                        }
-                        $zip->close();
-                    }
-                    wp_delete_file($tmp);
-
-                    if ($xml !== false && strlen($xml) <= $max_bytes) {
-                        return $xml;
-                    }
-                }
-            }
-
-            // Method B: Native Pure PHP PKZIP parser with gzinflate (zero-dependency fallback)
-            if (strlen($zip_data) > 30) {
-                $comp_method = unpack('v', substr($zip_data, 8, 2))[1] ?? 8;
-                $fn_len      = unpack('v', substr($zip_data, 26, 2))[1] ?? 0;
-                $extra_len   = unpack('v', substr($zip_data, 28, 2))[1] ?? 0;
-                $payload     = substr($zip_data, 30 + $fn_len + $extra_len);
-
-                if ($comp_method === 8 && function_exists('gzinflate')) {
-                    $unzipped = @gzinflate($payload, $max_bytes);
-                    if ($unzipped !== false && strlen($unzipped) <= $max_bytes) {
-                        return $unzipped;
-                    }
-                } elseif ($comp_method === 0) {
-                    $c_size = unpack('V', substr($zip_data, 18, 4))[1] ?? 0;
-                    if ($c_size > 0 && $c_size <= $max_bytes) {
-                        return substr($payload, 0, $c_size);
-                    }
-                }
-            }
-        }
-
-        return false;
+    /** Parse a document already unpacked by the shared import reader. */
+    public static function parse_document(string $document): array {
+        $result = self::parse_xml($document);
+        $result['type'] = 'dmarc';
+        return $result;
     }
 
     /**
@@ -167,6 +35,12 @@ class PN_Mailguard_Dmarc_Parser {
      * @return array
      */
     private static function parse_xml(string $xml_string): array {
+        // Do not accept DTDs or encodings that could hide markup from this check.
+        if (str_contains($xml_string, "\0") || preg_match('//u', $xml_string) !== 1 ||
+            preg_match('/^\s*<\?xml\s+[^?]*\bencoding\s*=\s*[\'"](?!UTF-8[\'"])/i', $xml_string) ||
+            preg_match('/<!\s*(?:DOCTYPE|ENTITY)\b/i', $xml_string)) {
+            return self::error_response('Invalid DMARC report: expected UTF-8 XML without DTD or entity declarations.');
+        }
         if (!function_exists('simplexml_load_string')) {
             return self::parse_xml_fallback($xml_string);
         }
@@ -176,17 +50,14 @@ class PN_Mailguard_Dmarc_Parser {
 
         try {
             $xml = simplexml_load_string($xml_string, 'SimpleXMLElement', LIBXML_NONET);
-        } catch (\Throwable $e) {
-            $xml = false;
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($use_errors);
         }
 
         if ($xml === false) {
-            libxml_clear_errors();
-            libxml_use_internal_errors($use_errors);
-            return self::parse_xml_fallback($xml_string);
+            return self::error_response('Invalid DMARC report: malformed XML.');
         }
-
-        libxml_use_internal_errors($use_errors);
 
         // Ensure root element is feedback
         if ($xml->getName() !== 'feedback') {

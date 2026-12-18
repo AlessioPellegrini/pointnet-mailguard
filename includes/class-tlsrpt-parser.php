@@ -8,159 +8,23 @@ if (!defined('ABSPATH')) exit;
  * Supports raw JSON, GZIP (.json.gz, .gz), and ZIP (.zip) inputs.
  *
  * Usage:
- *   $result = PN_Mailguard_Tlsrpt_Parser::parse($filePathOrBinaryString);
+ *   $result = PN_Mailguard_Tlsrpt_Parser::parse($reportBytes);
  */
 class PN_Mailguard_Tlsrpt_Parser {
 
-    const int MAX_UNCOMPRESSED_BYTES = 15728640; // 15 MB limit against decompression bombs
-
-    /**
-     * Parse a TLSRPT report from file path or binary/string content.
-     *
-     * @param string $input File path or file content string
-     * @return array Result array with success flag, metadata, policies, summary, and failure details
-     */
+    /** Parse report bytes; the input is never treated as a path. */
     public static function parse(string $input): array {
-        if (empty($input)) {
-            return self::error_response('Empty input provided to TLSRPT parser.');
-        }
-
-        // If input is a path to an existing file, read its content
-        $content = $input;
-        if (@is_file($input)) {
-            $file_content = @file_get_contents($input);
-            if ($file_content === false) {
-                return self::error_response('Unable to read TLSRPT report file: ' . esc_html($input));
-            }
-            $content = $file_content;
-        }
-
-        // Decompress content if needed
-        $json_content = self::decompress($content);
-        if ($json_content === false) {
-            return self::error_response('Failed to decompress TLSRPT report. Format must be JSON, GZIP (.gz/.json.gz) or ZIP (.zip), and uncompressed size must be under 15 MB.');
-        }
-
-        // Parse JSON content
-        return self::parse_json($json_content);
+        $document = PN_Mailguard_Report_Input::unpack($input);
+        return $document === false
+            ? self::error_response('Invalid TLSRPT report or size limit exceeded.')
+            : self::parse_document($document);
     }
 
-    /**
-     * Attempt decompression on binary data (GZIP, ZIP, or plain JSON).
-     *
-     * @param string $data Raw content bytes
-     * @return string|false Uncompressed JSON string or false on failure
-     */
-    public static function decompress(string $data): string|false {
-        $raw = ltrim($data);
-        $max_bytes = (int) apply_filters('pn_mailguard_max_uncompressed_bytes', self::MAX_UNCOMPRESSED_BYTES);
-
-        // Check if already JSON
-        if (str_starts_with($raw, '{') && str_contains($raw, 'organization-name')) {
-            return strlen($data) <= $max_bytes ? $data : false;
-        }
-
-        // 1. GZIP check (magic bytes \x1f\x8b)
-        $gz_pos = strpos($data, "\x1f\x8b");
-        if ($gz_pos !== false) {
-            $gz_data = substr($data, $gz_pos);
-            if (function_exists('gzdecode')) {
-                $decompressed = @gzdecode($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-            if (function_exists('gzinflate') && strlen($gz_data) > 10) {
-                $decompressed = @gzinflate(substr($gz_data, 10), $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-                $decompressed = @gzinflate($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-            if (function_exists('gzuncompress')) {
-                $decompressed = @gzuncompress($gz_data, $max_bytes);
-                if ($decompressed !== false && strlen($decompressed) <= $max_bytes) {
-                    return $decompressed;
-                }
-            }
-        }
-
-        // 2. ZIP check (magic bytes PK\x03\x04)
-        $zip_pos = strpos($data, "PK\x03\x04");
-        if ($zip_pos !== false) {
-            $zip_data = substr($data, $zip_pos);
-
-            // Method A: ZipArchive if extension enabled
-            if (class_exists('ZipArchive')) {
-                $tmp = tempnam(sys_get_temp_dir(), 'tlsrpt_zip_');
-                if ($tmp !== false) {
-                    file_put_contents($tmp, $zip_data);
-                    $zip = new ZipArchive();
-                    $json = false;
-
-                    if ($zip->open($tmp) === true) {
-                        for ($i = 0; $i < $zip->numFiles; $i++) {
-                            $stat = $zip->statIndex($i);
-                            if ($stat && isset($stat['size']) && $stat['size'] > $max_bytes) {
-                                $zip->close();
-                                wp_delete_file($tmp);
-                                return false;
-                            }
-                            $filename = $zip->getNameIndex($i);
-                            if (preg_match('/\.json$/i', $filename) || str_contains($filename, 'json')) {
-                                $json = $zip->getFromIndex($i);
-                                break;
-                            }
-                        }
-                        if ($json === false && $zip->numFiles > 0) {
-                            $stat = $zip->statIndex(0);
-                            if ($stat && isset($stat['size']) && $stat['size'] > $max_bytes) {
-                                $zip->close();
-                                wp_delete_file($tmp);
-                                return false;
-                            }
-                            $json = $zip->getFromIndex(0);
-                        }
-                        $zip->close();
-                    }
-                    wp_delete_file($tmp);
-
-                    if ($json !== false && strlen($json) <= $max_bytes) {
-                        return $json;
-                    }
-                }
-            }
-
-            // Method B: Native Pure PHP PKZIP parser with gzinflate (zero-dependency fallback)
-            if (strlen($zip_data) > 30) {
-                $comp_method = unpack('v', substr($zip_data, 8, 2))[1] ?? 8;
-                $fn_len      = unpack('v', substr($zip_data, 26, 2))[1] ?? 0;
-                $extra_len   = unpack('v', substr($zip_data, 28, 2))[1] ?? 0;
-                $payload     = substr($zip_data, 30 + $fn_len + $extra_len);
-
-                if ($comp_method === 8 && function_exists('gzinflate')) {
-                    $unzipped = @gzinflate($payload, $max_bytes);
-                    if ($unzipped !== false && strlen($unzipped) <= $max_bytes) {
-                        return $unzipped;
-                    }
-                } elseif ($comp_method === 0) {
-                    $c_size = unpack('V', substr($zip_data, 18, 4))[1] ?? 0;
-                    if ($c_size > 0 && $c_size <= $max_bytes) {
-                        return substr($payload, 0, $c_size);
-                    }
-                }
-            }
-        }
-
-        // Fallback: If string starts with {, return as-is
-        if (str_starts_with($trimmed, '{')) {
-            return $data;
-        }
-
-        return false;
+    /** Parse a document already unpacked by the shared import reader. */
+    public static function parse_document(string $document): array {
+        $result = self::parse_json($document);
+        $result['type'] = 'tlsrpt';
+        return $result;
     }
 
     /**
@@ -170,7 +34,7 @@ class PN_Mailguard_Tlsrpt_Parser {
      * @return array
      */
     private static function parse_json(string $json_string): array {
-        $decoded = json_decode($json_string, true);
+        $decoded = json_decode($json_string, true, 32);
         if (!is_array($decoded)) {
             return self::error_response('Invalid TLSRPT report format: Payload is not valid JSON.');
         }
@@ -179,14 +43,20 @@ class PN_Mailguard_Tlsrpt_Parser {
             return self::error_response('Invalid TLSRPT report schema: Missing organization-name or policies root attributes.');
         }
 
+        foreach (['organization-name', 'contact-info', 'report-id'] as $field) {
+            if (isset($decoded[$field]) && !is_string($decoded[$field])) {
+                return self::error_response('Invalid TLSRPT report schema: Invalid metadata field.');
+            }
+        }
+
         // --- 1. Report Metadata ---
         $org_name     = strval($decoded['organization-name'] ?? 'Unknown');
         $contact_info = strval($decoded['contact-info'] ?? '');
         $report_id    = strval($decoded['report-id'] ?? '');
 
         $date_range   = $decoded['date-range'] ?? [];
-        $start_time   = strval($date_range['start-datetime'] ?? '');
-        $end_time     = strval($date_range['end-datetime'] ?? '');
+        $start_time   = self::string_value($date_range['start-datetime'] ?? null);
+        $end_time     = self::string_value($date_range['end-datetime'] ?? null);
 
         $metadata = [
             'org_name'     => $org_name,
@@ -207,22 +77,22 @@ class PN_Mailguard_Tlsrpt_Parser {
         if (is_array($policies_raw)) {
             foreach ($policies_raw as $p_item) {
                 $policy        = $p_item['policy'] ?? [];
-                $policy_type   = strval($policy['policy-type'] ?? 'sts');
-                $policy_domain = strval($policy['policy-domain'] ?? '');
+                $policy_type   = self::string_value($policy['policy-type'] ?? null, 'sts');
+                $policy_domain = self::string_value($policy['policy-domain'] ?? null);
                 if (empty($primary_domain) && !empty($policy_domain)) {
                     $primary_domain = $policy_domain;
                 }
 
                 $policy_strings = $policy['policy-string'] ?? [];
                 if (is_array($policy_strings)) {
-                    $policy_strings = array_map('strval', $policy_strings);
+                    $policy_strings = array_values(array_filter($policy_strings, 'is_string'));
                 } else {
                     $policy_strings = [];
                 }
 
                 $mx_hosts = $policy['mx-host'] ?? [];
                 if (is_array($mx_hosts)) {
-                    $mx_hosts = array_map('strval', $mx_hosts);
+                    $mx_hosts = array_values(array_filter($mx_hosts, 'is_string'));
                 } else {
                     $mx_hosts = [];
                 }
@@ -240,12 +110,12 @@ class PN_Mailguard_Tlsrpt_Parser {
                 if (is_array($failures_raw)) {
                     foreach ($failures_raw as $f) {
                         $failures[] = [
-                            'result_type'          => strval($f['result-type'] ?? 'unknown'),
-                            'sending_mta_ip'       => strval($f['sending-mta-ip'] ?? ''),
-                            'receiving_ip'         => strval($f['receiving-ip'] ?? ''),
-                            'receiving_mx_hostname'=> strval($f['receiving-mx-hostname'] ?? ''),
+                            'result_type'          => self::string_value($f['result-type'] ?? null, 'unknown'),
+                            'sending_mta_ip'       => self::string_value($f['sending-mta-ip'] ?? null),
+                            'receiving_ip'         => self::string_value($f['receiving-ip'] ?? null),
+                            'receiving_mx_hostname'=> self::string_value($f['receiving-mx-hostname'] ?? null),
                             'failed_session_count' => intval($f['failed-session-count'] ?? 1),
-                            'additional_info'      => strval($f['additional-information'] ?? ''),
+                            'additional_info'      => self::string_value($f['additional-information'] ?? null),
                         ];
                     }
                 }
@@ -315,5 +185,9 @@ class PN_Mailguard_Tlsrpt_Parser {
             'records'  => [],
             'error'    => $message,
         ];
+    }
+
+    private static function string_value(mixed $value, string $default = ''): string {
+        return is_string($value) ? $value : $default;
     }
 }

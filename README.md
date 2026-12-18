@@ -6,7 +6,7 @@ Monitor your mail server and any IP address against DNSBL blacklists — two ind
 **Tags:** security, blacklist, monitor, dnsbl, email deliverability  
 **Requires at least:** WordPress 7.0  
 **Tested up to:** 7.1  
-**Stable tag:** 1.9.8  
+**Stable tag:** 1.9.9
 **Requires PHP:** 8.3  
 **License:** GPLv2 or later — see [LICENSE](LICENSE)
 
@@ -158,6 +158,10 @@ Planned improvements for upcoming releases:
 - **WordPress.org Submission Checklist** — when publishing to WordPress.org SVN, simply remove `includes/class-updater.php` and the `Update URI` header in `pointnet-mailguard.php` to let official WordPress.org infrastructure handle updates natively.
 
 ## Changelog
+
+### 1.9.9
+* **Security**: Manual and IMAP report imports treat input as bytes, not local file paths. Reports are limited to 8 MiB before decompression and 15 MiB afterward.
+* **Improved**: DMARC XML and TLSRPT JSON share one bounded ZIP/GZIP reader. DMARC rejects DTDs and entity declarations. ZIP files must contain a `.xml` or `.json` report; without the PHP ZIP extension, it must be the first entry and have its sizes in the local header.
 
 ### 1.9.8
 * **Improved**: Two-Strike Alert Confirmation — transient DNS hiccups and packet drops on UDP lookups no longer trigger false positive alert emails. A failure is held as pending; only if confirmed by a second consecutive scan is an alert email dispatched. Clean scans automatically clear any pending strike. Critical issues (DNSBL blacklist listings, expired TLS certificates) continue to alert immediately on first detection.

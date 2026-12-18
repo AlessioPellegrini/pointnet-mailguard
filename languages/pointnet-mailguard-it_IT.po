@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: PointNet Mail Guard 1.9.3\n"
+"Project-Id-Version: PointNet Mail Guard 1.9.9\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-09-07 22:44+0200\n"
 "PO-Revision-Date: 2026-07-13 22:00+0200\n"
@@ -11,6 +11,14 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: custom\n"
+
+#: includes/class-dashboard.php
+msgid "The report is unreadable, empty, or larger than 8 MiB."
+msgstr "Il report è illeggibile, vuoto o supera gli 8 MiB."
+
+#: includes/class-report-input.php
+msgid "Invalid report or size limit exceeded. Use XML, JSON, GZIP, or ZIP (8 MiB input, 15 MiB decompressed)."
+msgstr "Report non valido o limite di dimensione superato. Usa XML, JSON, GZIP o ZIP (8 MiB in ingresso, 15 MiB dopo la decompressione)."
 
 #: includes/class-ai.php:499 includes/class-ai.php:798
 msgid "AI not configured. Add your Gemini API key in Settings."

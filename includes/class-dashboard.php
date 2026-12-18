@@ -2945,37 +2945,27 @@ class PN_Mailguard_Dashboard {
             !is_array($_FILES['dmarc_file']) ||
             !isset($_FILES['dmarc_file']['error']) ||
             $_FILES['dmarc_file']['error'] !== UPLOAD_ERR_OK ||
-            !isset($_FILES['dmarc_file']['tmp_name']) ||
+            !is_string($_FILES['dmarc_file']['tmp_name'] ?? null) ||
             !is_uploaded_file($_FILES['dmarc_file']['tmp_name'])
         ) {
             wp_send_json_error(['message' => __('No valid file uploaded. Please select an XML, JSON, .gz, or .zip file.', 'pointnet-mailguard')]);
         }
 
-        $tmp_path = sanitize_text_field(wp_unslash($_FILES['dmarc_file']['tmp_name']));
-        $raw_bytes = @file_get_contents($tmp_path);
-        if ($raw_bytes === false) {
-            wp_send_json_error(['message' => __('Unable to read uploaded report file.', 'pointnet-mailguard')]);
+        $tmp_path = $_FILES['dmarc_file']['tmp_name'];
+        $max_upload = PN_Mailguard_Report_Input::MAX_INPUT_BYTES;
+        $raw_bytes = @file_get_contents($tmp_path, false, null, 0, $max_upload + 1);
+        if ($raw_bytes === false || $raw_bytes === '' || strlen($raw_bytes) > $max_upload) {
+            wp_send_json_error(['message' => __('The report is unreadable, empty, or larger than 8 MiB.', 'pointnet-mailguard')]);
         }
 
-        // Check if file is TLSRPT JSON or DMARC XML
-        $decompressed = PN_Mailguard_Tlsrpt_Parser::decompress($raw_bytes);
-        $is_tlsrpt = false;
-        if ($decompressed !== false) {
-            $trimmed = ltrim($decompressed);
-            if (str_starts_with($trimmed, '{') && (str_contains($trimmed, 'organization-name') || str_contains($trimmed, 'policies'))) {
-                $is_tlsrpt = true;
-            }
+        $parsed = PN_Mailguard_Report_Input::parse($raw_bytes);
+        if (!$parsed['success']) {
+            wp_send_json_error(['message' => $parsed['error']]);
         }
 
         global $wpdb;
 
-        if ($is_tlsrpt) {
-            // Process TLSRPT Report
-            $parsed = PN_Mailguard_Tlsrpt_Parser::parse($tmp_path);
-            if (!$parsed['success']) {
-                wp_send_json_error(['message' => $parsed['error']]);
-            }
-
+        if ($parsed['type'] === 'tlsrpt') {
             $table_tls_rep = $wpdb->prefix . PN_Mailguard_Installer::TABLE_TLS_REPORTS;
             $table_tls_rec = $wpdb->prefix . PN_Mailguard_Installer::TABLE_TLS_RECORDS;
 
@@ -3043,13 +3033,6 @@ class PN_Mailguard_Dashboard {
                 ),
             ]);
         } else {
-            // Process DMARC XML Report
-            $parsed = PN_Mailguard_Dmarc_Parser::parse($tmp_path);
-
-            if (!$parsed['success']) {
-                wp_send_json_error(['message' => $parsed['error']]);
-            }
-
             $table_reports = $wpdb->prefix . PN_Mailguard_Installer::TABLE_DMARC_REPORTS;
             $table_records = $wpdb->prefix . PN_Mailguard_Installer::TABLE_DMARC_RECORDS;
 

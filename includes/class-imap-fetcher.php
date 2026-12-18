@@ -231,23 +231,12 @@ class PN_Mailguard_Imap_Fetcher {
     private static function import_attachment(string $raw_bytes): array {
         global $wpdb;
 
-        // Check if TLSRPT JSON or DMARC XML
-        $decompressed = PN_Mailguard_Tlsrpt_Parser::decompress($raw_bytes);
-        $is_tlsrpt = false;
-
-        if ($decompressed !== false) {
-            $trimmed = ltrim($decompressed);
-            if (str_starts_with($trimmed, '{') && (str_contains($trimmed, 'organization-name') || str_contains($trimmed, 'policies'))) {
-                $is_tlsrpt = true;
-            }
+        $parsed = PN_Mailguard_Report_Input::parse($raw_bytes);
+        if (!$parsed['success']) {
+            return ['status' => 'failed', 'message' => $parsed['error']];
         }
 
-        if ($is_tlsrpt) {
-            $parsed = PN_Mailguard_Tlsrpt_Parser::parse($raw_bytes);
-            if (!$parsed['success']) {
-                return ['status' => 'failed', 'message' => $parsed['error']];
-            }
-
+        if ($parsed['type'] === 'tlsrpt') {
             $table_tls_rep = $wpdb->prefix . PN_Mailguard_Installer::TABLE_TLS_REPORTS;
             $table_tls_rec = $wpdb->prefix . PN_Mailguard_Installer::TABLE_TLS_RECORDS;
             $meta = $parsed['metadata'];
@@ -313,12 +302,6 @@ class PN_Mailguard_Imap_Fetcher {
                 'message'   => sprintf(__('Imported TLSRPT Report ID "%1$s" from %2$s (%3$d sessions)', 'pointnet-mailguard'), $meta['report_id'], $meta['org_name'], $sum['successful_sessions'] ?? 0),
             ];
         } else {
-            // DMARC XML
-            $parsed = PN_Mailguard_Dmarc_Parser::parse($raw_bytes);
-            if (!$parsed['success']) {
-                return ['status' => 'failed', 'message' => $parsed['error']];
-            }
-
             $table_reports = $wpdb->prefix . PN_Mailguard_Installer::TABLE_DMARC_REPORTS;
             $table_records = $wpdb->prefix . PN_Mailguard_Installer::TABLE_DMARC_RECORDS;
             $meta   = $parsed['metadata'];
