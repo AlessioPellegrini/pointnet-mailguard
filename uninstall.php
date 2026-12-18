@@ -13,6 +13,9 @@ if (!defined('WP_UNINSTALL_PLUGIN')) exit;
 
     // Check if user opted to preserve data on uninstall
     $cleanup = get_option('pn_mailguard_uninstall_cleanup', '1');
+    delete_site_transient('pn_mailguard_github_release');
+    wp_clear_scheduled_hook('pn_mailguard_daily_scan');
+    wp_clear_scheduled_hook('pn_mailguard_fetch_reports_cron');
 
     if ($cleanup === '1') {
         // 1. Drop all plugin tables
@@ -34,6 +37,7 @@ if (!defined('WP_UNINSTALL_PLUGIN')) exit;
             'pn_mailguard_check_email',
             'pn_mailguard_check_ip',
             'pn_mailguard_email_alert',
+            'pn_mailguard_alert_level',
             'pn_mailguard_spf_domain',
             'pn_mailguard_dmarc_domain',
             'pn_mailguard_dkim_domain',
@@ -71,15 +75,5 @@ if (!defined('WP_UNINSTALL_PLUGIN')) exit;
             delete_transient($transient);
         }
 
-        // 4. Clear scheduled cron events
-        $timestamp = wp_next_scheduled('pn_mailguard_daily_scan');
-        if ($timestamp) {
-            wp_unschedule_event($timestamp, 'pn_mailguard_daily_scan');
-        }
-
-        $imap_timestamp = wp_next_scheduled('pn_mailguard_fetch_reports_cron');
-        if ($imap_timestamp) {
-            wp_unschedule_event($imap_timestamp, 'pn_mailguard_fetch_reports_cron');
-        }
     }
 })();

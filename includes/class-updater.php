@@ -67,7 +67,7 @@ class PN_Mailguard_Updater {
         }
 
         self::$fetched_this_request = true;
-        $user_agent = 'WordPress/' . get_bloginfo('version') . '; PointNetMailGuard/' . PN_MAILGUARD_VERSION . '; ' . home_url();
+        $user_agent = 'WordPress/' . get_bloginfo('version') . '; PointNetMailGuard/' . PN_MAILGUARD_VERSION;
 
         // 1. Check formal GitHub Releases
         $rel_url = 'https://api.github.com/repos/' . self::GITHUB_REPO . '/releases';
@@ -78,12 +78,20 @@ class PN_Mailguard_Updater {
         ]);
 
         $best_release = null;
+        $excluded = [];
+        $releases = null;
         if (!is_wp_error($rel_res) && wp_remote_retrieve_response_code($rel_res) === 200) {
             $releases = json_decode(wp_remote_retrieve_body($rel_res), true);
             if (is_array($releases) && !empty($releases)) {
                 foreach ($releases as $rel) {
-                    if (!empty($rel['draft'])) continue;
-                    $v = ltrim($rel['tag_name'] ?? '', 'vV ');
+                    $tag = $rel['tag_name'] ?? '';
+                    if (!self::is_stable_tag($tag)) continue;
+                    $v = ltrim($tag, 'vV');
+                    if (!empty($rel['draft']) || !empty($rel['prerelease'])) {
+                        $excluded[$v] = true;
+                        continue;
+                    }
+                    if (self::package_url($rel) === '') continue;
                     if (!$best_release || version_compare($v, ltrim($best_release['tag_name'], 'vV '), '>')) {
                         $best_release = $rel;
                     }
@@ -99,11 +107,15 @@ class PN_Mailguard_Updater {
             'headers'    => ['Accept' => 'application/vnd.github.v3+json'],
         ]);
 
+        $tags = null;
         if (!is_wp_error($tags_res) && wp_remote_retrieve_response_code($tags_res) === 200) {
             $tags = json_decode(wp_remote_retrieve_body($tags_res), true);
             if (is_array($tags) && !empty($tags)) {
                 foreach ($tags as $tag_item) {
-                    $tv = ltrim($tag_item['name'] ?? '', 'vV ');
+                    $tag = $tag_item['name'] ?? '';
+                    if (!self::is_stable_tag($tag)) continue;
+                    $tv = ltrim($tag, 'vV');
+                    if (isset($excluded[$tv])) continue;
                     $current_best_v = $best_release ? ltrim($best_release['tag_name'], 'vV ') : '0.0.0';
                     if (version_compare($tv, $current_best_v, '>')) {
                         $best_release = [
@@ -118,13 +130,53 @@ class PN_Mailguard_Updater {
             }
         }
 
-        if (!$best_release || empty($best_release['tag_name'])) {
+        if ((!is_array($releases) || !is_array($tags)) && is_array($cached) && self::is_stable_tag($cached['tag_name'] ?? '') &&
+            !isset($excluded[ltrim($cached['tag_name'], 'vV')]) && self::package_url($cached) !== '' &&
+            (!$best_release || version_compare(ltrim($cached['tag_name'], 'vV'), ltrim($best_release['tag_name'], 'vV'), '>'))) {
+            return self::$request_release = $cached;
+        }
+
+        if (!$best_release) {
             return null;
         }
 
         set_site_transient(self::TRANSIENT_KEY, $best_release, self::CACHE_TTL);
         self::$request_release = $best_release;
         return self::$request_release;
+    }
+
+    private static function is_stable_tag($tag): bool {
+        return is_string($tag) && preg_match('/\Av?[0-9]+\.[0-9]+\.[0-9]+\z/i', $tag) === 1;
+    }
+
+    private static function package_url(array $release): string {
+        foreach (($release['assets'] ?? []) as $asset) {
+            if (($asset['name'] ?? '') === 'pointnet-mailguard.zip' && !empty($asset['browser_download_url'])) {
+                return $asset['browser_download_url'];
+            }
+        }
+        return $release['zipball_url'] ?? '';
+    }
+
+    private static function changelog(array $release): string {
+        if (!empty($release['body'])) {
+            return nl2br(esc_html($release['body']));
+        }
+        $tag = $release['tag_name'];
+        if (self::is_stable_tag($tag)) {
+            $response = wp_remote_get('https://raw.githubusercontent.com/' . self::GITHUB_REPO . '/' . rawurlencode($tag) . '/readme.txt', [
+                'timeout' => 5,
+                'limit_response_size' => 131072,
+            ]);
+            if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
+                $version = preg_quote(ltrim($tag, 'vV'), '/');
+                $readme = explode('== Changelog ==', wp_remote_retrieve_body($response), 2);
+                if (isset($readme[1]) && preg_match('/^= ' . $version . ' =\h*\r?\n(.*?)(?=^=|\z)/ms', $readme[1], $matches)) {
+                    return nl2br(esc_html(trim($matches[1])));
+                }
+            }
+        }
+        return __('See the readme for this version on GitHub.', 'pointnet-mailguard');
     }
 
     /** Bypass GitHub cache when WordPress rebuilds its plugin update list. */
@@ -148,16 +200,8 @@ class PN_Mailguard_Updater {
         $plugin_file = plugin_basename(PN_MAILGUARD_PLUGIN_FILE);
         $latest_ver  = ltrim($release['tag_name'], 'vV ');
 
-        // Prefer attached zip asset if published, fallback to GitHub zipball
-        $package = $release['zipball_url'] ?? '';
-        if (!empty($release['assets']) && is_array($release['assets'])) {
-            foreach ($release['assets'] as $asset) {
-                if (isset($asset['name']) && $asset['name'] === 'pointnet-mailguard.zip' && !empty($asset['browser_download_url'])) {
-                    $package = $asset['browser_download_url'];
-                    break;
-                }
-            }
-        }
+        $package = self::package_url($release);
+        if ($package === '') return $transient;
 
         $item = (object) [
             'slug'         => 'pointnet-mailguard',
@@ -165,9 +209,10 @@ class PN_Mailguard_Updater {
             'new_version'  => $latest_ver,
             'url'          => $release['html_url'] ?? 'https://github.com/' . self::GITHUB_REPO,
             'package'      => $package,
-            'tested'       => '7.1',
-            'requires_php' => '8.3',
-            'icons'        => [],
+            'requires'     => PN_MAILGUARD_MIN_WP,
+            'tested'       => PN_MAILGUARD_TESTED_WP,
+            'requires_php' => PN_MAILGUARD_MIN_PHP,
+            'icons'        => ['1x' => PN_MAILGUARD_PLUGIN_URL . 'assets/icon-128x128.png', '2x' => PN_MAILGUARD_PLUGIN_URL . 'assets/icon-256x256.png'],
             'banners'      => [],
         ];
 
@@ -206,9 +251,6 @@ class PN_Mailguard_Updater {
         }
 
         $latest_ver = ltrim($release['tag_name'], 'vV ');
-        $changelog  = !empty($release['body'])
-            ? nl2br(esc_html($release['body']))
-            : __('Consult GitHub releases for full changelog.', 'pointnet-mailguard');
 
         return (object) [
             'name'          => 'PointNet Mail Guard',
@@ -216,13 +258,13 @@ class PN_Mailguard_Updater {
             'version'       => $latest_ver,
             'author'        => '<a href="https://www.pointnet.it/">PointNet</a>',
             'homepage'      => 'https://www.pointnet.it/',
-            'requires'      => '7.0',
-            'tested'        => '7.1',
-            'requires_php'  => '8.3',
-            'download_link' => $release['zipball_url'] ?? '',
+            'requires'      => PN_MAILGUARD_MIN_WP,
+            'tested'        => PN_MAILGUARD_TESTED_WP,
+            'requires_php'  => PN_MAILGUARD_MIN_PHP,
+            'download_link' => self::package_url($release),
             'sections'      => [
                 'description' => __('Complete email deliverability monitoring. Checks DNSBL blacklists, PTR record and SMTP configuration natively in PHP — no external dependencies required.', 'pointnet-mailguard'),
-                'changelog'   => $changelog,
+                'changelog'   => self::changelog($release),
             ],
         ];
     }

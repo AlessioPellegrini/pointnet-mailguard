@@ -2,78 +2,108 @@
 Contributors: pointnet
 Tags: security, blacklist, monitor, dnsbl, email deliverability
 Requires at least: 7.0
-Tested up to: 7.1
-Stable tag: 1.9.11
+Tested up to: 7.2
+Stable tag: 1.9.12
 Requires PHP: 8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Monitor your mail server and any IP address against DNSBL blacklists — two independent monitors, separate logs, daily automated scans.
+Monitor email deliverability with DNS, blacklist, SMTP and aggregate report checks.
 
 == Description ==
 
-PointNet Mail Guard is a complete email deliverability monitoring system for WordPress. It runs entirely in PHP with native functions — no Python, no exec(), no external dependencies.
+PointNet Mail Guard is a complete email deliverability monitoring system for WordPress. It runs in PHP without Python, Composer or shell commands; some features need PHP extensions and outbound network access.
 
 The plugin offers **two independent monitors** in a tabbed admin interface:
 
-- **Email Monitor** — enter your sender email, the plugin detects your mail server automatically via MX lookup and runs a full deliverability check.
-- **IP Monitor** — enter any IPv4 address to monitor your VPS, mail relay or any server independently.
+- **Email & MX Monitor** — enter your sender email, the plugin detects your mail server automatically via MX lookup and runs a full deliverability check.
+- **Custom IP Monitor** — enter any IPv4 or IPv6 address to monitor your VPS, mail relay or any server independently.
 
 Both monitors run daily via WP-Cron, keep separate logs, and send email alerts only when problems are detected.
 
 Developed by [PointNet](https://www.pointnet.it/).
 
+== IPv6 Support ==
+
+PTR, GeoIP and WHOIS checks support IPv4 and IPv6. DNSBL checks are IPv4-only.
+
+== Security ==
+- **API Key encryption**: Gemini API keys are encrypted with AES-256-CBC before storage in the database. The encryption key is derived from your WordPress `SECURE_AUTH_KEY` salt. Plaintext keys are automatically migrated on first use.
+- **Header-based API authentication**: API keys are sent via `x-goog-api-key` HTTP header instead of URL query string, preventing key leakage in server access logs.
+- **Keys never exposed in UI**: The admin interface shows only a placeholder when a key is configured — the actual key (plaintext or encrypted) is never sent to the browser.
+- **Full input sanitization**: Settings inputs are validated or sanitized with `sanitize_email()`, `sanitize_text_field()`, and `filter_var()` for IP addresses.
+- **CSRF protection via nonces**: Plugin AJAX handlers and settings forms use WordPress nonces.
+- **Capability checks**: Plugin settings require `manage_options`; updates use WordPress update permissions.
+
 == Features ==
 
-- Two independent monitors — Email and IP — with separate logs
+- Two independent monitors — Email & MX (auto-detected) and Custom IP (manual)
+- Separate tabs: "Email & MX Monitor" and "Custom IP Monitor"
 - Automatic mail server detection from email address via MX lookup
 - Shared vs dedicated server detection (mail and WordPress on same IP)
 - DNSBL checks against 9 blacklists: SpamCop, Barracuda, SORBS, UCEProtect L1, PSBL, Abusix, SPFBL, DroneBL, LashBack UBL
-- PTR (reverse DNS) verification and circular FCrDNS (Forward-Confirmed Reverse DNS) validation
-- SMTP STARTTLS & SSL/TLS certificate active check on port 25 (expiration, issuer, SAN/CN match)
+- DNSBL results shown as colour-coded badge grid on Monitors tab
+- PTR and forward-confirmed reverse DNS (FCrDNS) checks
+- SMTP STARTTLS on port 25, with certificate expiry, issuer and hostname checks
 - SPF Analyzer — full RFC 7208 analysis, 9 checks, provider detection
 - DMARC Analyzer — full RFC 7489 analysis, policy strength, SPF correlation
-- DMARC Aggregate Report (RUA) parser — XML, GZIP, and ZIP report processing with persistent DB storage and dashboard management
-- TLSRPT Report (RFC 8460) parser — JSON, GZIP, and ZIP report processing with persistent DB storage and dashboard management
-- Automated IMAP Email Ingestion — fetch and import DMARC (XML/ZIP/GZ) and TLSRPT (JSON/ZIP/GZ) reports automatically via IMAP with WP-Cron
-- Export DMARC & TLSRPT Reports — download full aggregate and itemized breakdown reports (bulk or per-report) as structured JSON for easy audits and sharing
+- **DMARC Aggregate Report (RUA) parser** — XML, GZIP, and ZIP report processing with persistent DB storage and dashboard management
+- **TLSRPT Report (RFC 8460) parser** — JSON, GZIP, and ZIP report processing with persistent DB storage and dashboard management
+- **Automated IMAP Email Ingestion** — fetch and import DMARC (XML/ZIP/GZ) and TLSRPT (JSON/ZIP/GZ) reports automatically via IMAP with WP-Cron
+- **Export DMARC & TLSRPT Reports (JSON)** — download full aggregate and itemized breakdown reports (bulk or per-report) as structured JSON for easy audits and sharing
 - DKIM Analyzer — selector auto-detection, key type/length, test mode, hash algorithm
-- MTA-STS Analyzer (RFC 8461) — DNS record _mta-sts, policy JSON fetch, mode (enforce/testing/none), MX validation, max_age verification
-- DNSSEC Analyzer — authenticated DNSSEC validation via DoH (Google/Cloudflare) verifying DS, DNSKEY and AD validation flag
-- IP Analysis tool — DNSBL, PTR, GeoIP and WHOIS lookup for any IPv4 address
+- MTA-STS Analyzer (RFC 8461) — DNS record `_mta-sts`, HTTPS text policy retrieval, and checks for mode, declared MX patterns and max_age. It does not compare the patterns with live MX records
+- **DNSSEC Analyzer** — authenticated DNSSEC validation via DoH (Google/Cloudflare) verifying DS, DNSKEY and AD validation flag
+- DMARC and DKIM quick check integrated into Email Monitor scanner
+- Recent scans with colour-coded badges for SPF, DMARC, DKIM, PTR, SERVER, DNSBL
+- IP Analysis tool — PTR, GeoIP and WHOIS for IPv4 and IPv6; DNSBL checks only for IPv4
 - GeoIP lookup — country, region, city, ISP and ASN via ipwhois.app
 - WHOIS lookup — IP block owner, range, organization via RDAP (rdap.org)
 - AI-powered deliverability analysis (Gemini API) — score, severity, issues, strengths, next steps
 - AI Chat — ask free-text questions about email deliverability
 - Gemini AI model selector in Advanced tab
-- Real-time terminal-style diagnostic console
+- Export / Support tab — download full diagnostic JSON report for assistance
+- Real-time terminal-style diagnostic console with colour-coded log details
+- Auto-fill alert email from monitored email during onboarding wizard
 - Daily automated scan via WP-Cron
 - Email alerts only on problems — sent via wp_mail()
+- **Configurable notification levels** — choose between All issues (warnings + errors), Errors only (DNSBL listings, scan failures, SPF missing, DKIM errors/missing), or None (disable email notifications)
+- **Error classification** — DNSBL listing, scan failures, SPF missing and DKIM errors/missing are treated as real errors (email-blocking); DMARC, MTA-STS, PTR and SPF warnings are classified as warnings (informational)
 - Compatible with WP Mail SMTP, FluentSMTP, Easy WP SMTP and any SMTP plugin
 - Automatic log cleanup after 30 days
-- Full Italian translation included
+- Uninstall data cleanup preference (keep or delete data)
+- Italian translations included
 
 == Requirements ==
 
 - WordPress 7.0+
 - PHP 8.3+
+- PHP DNS functions and outbound DNS for monitoring. External APIs and updates need outbound HTTPS. SMTP and IMAP tests need access to the configured servers and ports.
+- OpenSSL for credential encryption and TLS features. Zlib for GZIP and deflated ZIP reports. SimpleXML and ZipArchive are optional; the ZIP fallback requires the report as the first entry with sizes in its local header.
+- WP-Cron for scheduled scans and IMAP polling. Report imports accept up to 8 MiB of input and 15 MiB after decompression.
 
 == Installation ==
 
-1. Upload `pointnet-mailguard` directory to the `/wp-content/plugins/` directory.
-2. Activate the plugin through the 'Plugins' menu in WordPress.
-3. Follow the onboarding wizard or go to the Settings tab to configure your sender email address.
-4. Optional: add a custom IP to monitor your VPS or mail server independently.
+1. Upload the installable ZIP through Plugins → Add New → Upload Plugin, or copy the `pointnet-mailguard` folder into `/wp-content/plugins/`.
+2. Activate the plugin from the **Plugins** menu.
+3. Go to **PointNet Mail Guard** in the admin sidebar, enter your email address or IP in the respective tab, and click Save Settings.
+4. Click **Run Diagnosis Now** to perform the first check immediately.
+
+The plugin will automatically schedule a daily scan via WP-Cron.
 
 == External Services ==
 
-PointNet Mail Guard makes the following external HTTP requests, all initiated by the WordPress administrator:
+Depending on configuration, the plugin makes network requests during manual checks, scheduled tasks or WordPress update checks:
 
-- **v4.ident.me** — Automatically at startup. Retrieves the public IPv4 address of your WordPress server to detect shared vs. dedicated mail server setup.
-- **Google Gemini API** (generativelanguage.googleapis.com) — Only when an API key is configured. Provides AI-powered deliverability analysis and chat functionality.
-- **Google / Cloudflare DNS-over-HTTPS (DoH)** (dns.google / cloudflare-dns.com) — Used by the DNSSEC Analyzer for authenticated DNSSEC verification.
+- **v4.ident.me** — Returns the server’s public IPv4 address when needed to detect shared vs. dedicated mail server setup.
+- **Google Gemini API** (generativelanguage.googleapis.com) — Only when an API key is configured. Model listing, AI analysis and chat. Requests carry the API key in an HTTP header; analysis and chat can send diagnostic data and user prompts. Leave the key unset to disable these features.
+- **Google / Cloudflare DNS-over-HTTPS (DoH)** (dns.google / cloudflare-dns.com) — Receives DNS names and record types for DNSSEC analysis and DNS fallback.
 - **ipwhois.app** (GeoIP) — On-demand when using the IP Analysis tool in the DNS & IP Tools tab. Looks up geolocation data (country, region, city, ISP, ASN). Free tier, no API key required.
 - **rdap.org** (WHOIS) — On-demand when using the IP Analysis tool in the DNS & IP Tools tab. Looks up IP block ownership and registry information. Free REST API, no API key required.
+- **DNSBL servers** — During manual or scheduled scans. Queries 9 DNSBL zones (SpamCop, Barracuda, SORBS, UCEProtect, PSBL, Abusix, SPFBL, DroneBL, LashBack) to check IP reputation. Standard DNS queries, no API keys required.
+- **GitHub** (`api.github.com`, `raw.githubusercontent.com` and GitHub download hosts) — This build checks public releases and tags, retrieves release notes and downloads updates. Update checks do not send mail reports or credentials.
+- **Monitored mail servers** — SMTP probes check the response and STARTTLS certificate without sending mail. MTA-STS checks retrieve `/.well-known/mta-sts.txt` over HTTPS from the monitored domain’s policy host.
+- **Configured IMAP server** — Manual fetch or optional scheduled polling authenticates with the mailbox credentials and downloads report attachments. Disable scheduled fetching to stop automatic polling; prefer an encrypted connection.
 
 == Multisite Compatibility ==
 
@@ -83,7 +113,7 @@ This plugin has not been tested with WordPress Multisite. Use on a network insta
 
 = Does it require Python or any server-side dependencies? =
 
-No. The plugin runs entirely in PHP using native functions (`dns_get_record`, `gethostbyname`, `gethostbyaddr`, `filter_var`). No Python, no exec(), no shell commands. Works on any standard WordPress hosting.
+No Python or shell commands are needed. See Requirements for PHP extensions, DNS and outbound network access needed by individual features.
 
 = What does SHARED server mean? =
 
@@ -91,7 +121,7 @@ If your WordPress site and mail server share the same IP, a yellow notice is sho
 
 = Which DNSBL blacklists are checked? =
 
-SpamCop, Barracuda, SORBS, UCEProtect Level 1, PSBL, Abusix, SPFBL, DroneBL and LashBack UBL — 9 blacklists in total. Spamhaus is intentionally excluded — their terms prohibit use in distributed software without a paid license.
+SpamCop, Barracuda, SORBS, UCEProtect Level 1, PSBL, Abusix, SPFBL, DroneBL and LashBack UBL — 9 blacklists in total. Spamhaus is not queried by this plugin.
 
 = Does it work with WP Mail SMTP or other SMTP plugins? =
 
@@ -111,110 +141,120 @@ By default, all plugin data (tables, settings, and logs) is removed when you del
 
 == Screenshots ==
 
-1. Email Monitor tab — settings form and terminal console with scan results.
-2. IP Monitor tab — direct IPv4 input and scan results.
-3. Log table with colour-coded status: CLEAN (green), ALERT (red), PTR WARNING (orange).
+1. Email Monitor tab with settings and scan results.
+2. IP Monitor tab with direct IP input and scan results.
+3. Scan log with color-coded status.
 
 == Next Features ==
 
 Planned improvements for upcoming releases:
 
-- MTA-STS: Multiple Records check — detect duplicate v=STSv1 DNS records
-- MTA-STS: HTTPS Certificate validation — verify the policy file certificate chain and expiry
-- MTA-STS: MX Host Validation — compare MX hosts in the policy file against actual DNS MX records
-- BIMI Analyzer — Brand Indicators for Message Identification (logo verification in email clients)
-- Dashboard Widget — monitor status on the WordPress admin dashboard
-- WordPress.org Submission Checklist: When releasing on WordPress.org SVN, simply delete includes/class-updater.php and remove the Update URI header from pointnet-mailguard.php so updates are handled 100% natively by the official WordPress.org directory.
+- **MTA-STS: Multiple Records check** — detect duplicate `v=STSv1` DNS records
+- **MTA-STS: HTTPS Certificate validation** — verify the policy file certificate chain and expiry
+- **MTA-STS: MX Host Validation** — compare MX hosts in the policy file against actual DNS MX records
+- **MTA-STS Analyzer section in Email Monitor card** — show MTA-STS status alongside SPF/DMARC/DKIM in scan terminal
+- **BIMI Analyzer** — Brand Indicators for Message Identification (logo verification in email clients)
+- **Dashboard Widget** — monitor status on the WordPress admin dashboard
+- **WordPress.org Submission Checklist** — use the WordPress.org package variant, which excludes the GitHub updater and its Update URI header. Do not upload the GitHub package to WordPress.org.
 
 == Changelog ==
+
+= 1.9.12 =
+* **Improved**: Aligned compatibility metadata, documentation and Italian localization catalogs.
+* **Improved**: GitHub updater filters experimental versions, keeps usable cached metadata on API errors and shows release notes from the tagged readme when no Release has notes.
+* **Fixed**: Uninstall clears scheduled jobs and GitHub update cache even when settings and reports are preserved.
 
 = 1.9.11 =
 * Maintenance release to verify updates from a GitHub tag without a separate GitHub Release. No functional changes.
 
 = 1.9.10 =
-* Fixed: The GitHub updater refreshes when WordPress rebuilds its update list, also contributes updates when WordPress reads the list, and bypasses its cache on manual rechecks. Both GitHub tags and Releases remain supported.
+* **Fixed**: The GitHub updater refreshes when WordPress rebuilds its update list, also contributes updates when WordPress reads the list, and bypasses its cache on manual rechecks. Both GitHub tags and Releases remain supported.
 
 = 1.9.9 =
-* Security: Manual and IMAP report imports treat input as bytes, not local file paths. Reports are limited to 8 MiB before decompression and 15 MiB afterward.
-* Improved: DMARC XML and TLSRPT JSON share one bounded ZIP/GZIP reader. DMARC rejects DTDs and entity declarations. ZIP files must contain a .xml or .json report; without the PHP ZIP extension, it must be the first entry and have its sizes in the local header.
+* **Security**: Manual and IMAP report imports treat input as bytes, not local file paths. Reports are limited to 8 MiB before decompression and 15 MiB afterward.
+* **Improved**: DMARC XML and TLSRPT JSON share one bounded ZIP/GZIP reader. DMARC rejects DTDs and entity declarations. ZIP files must contain a `.xml` or `.json` report; without the PHP ZIP extension, it must be the first entry and have its sizes in the local header.
 
 = 1.9.8 =
-* Improved: Two-Strike Alert Confirmation — transient DNS hiccups and packet drops on UDP lookups no longer trigger false positive alert emails. A failure is held as pending; only if confirmed by a second consecutive scan is an alert email dispatched. Clean scans automatically clear any pending strike. Critical issues (DNSBL blacklist listings, expired TLS certificates) continue to alert immediately on first detection.
-* Improved: DMARC Policy Evaluation — updated DMARC analyzer to treat `p=quarantine` as an active, passing protective policy (`ok`) rather than generating a spurious warning.
-* Improved: Dynamic DKIM Selector Auto-Detection — added pattern-based detection for date-based selectors (e.g. `YYYYMM`, `sYYYYMM`, `kYYYYMM`, and `YYYY`) generated by Virtualmin, cPanel, and OpenDKIM.
-* Improved: AI Chat Context Enrichment — AI Assistant is now aware of circular FCrDNS verification results, SMTP STARTTLS port 25 certificate details (validity, days to expiration, issuer CA, SANs matching), and the latest AI deliverability score/summary for real-time contextual queries.
+* **Improved**: Two-Strike Alert Confirmation — transient DNS hiccups and packet drops on UDP lookups no longer trigger false positive alert emails. A failure is held as pending; only if confirmed by a second consecutive scan is an alert email dispatched. Clean scans automatically clear any pending strike. Critical issues (DNSBL blacklist listings, expired TLS certificates) continue to alert immediately on first detection.
+* **Improved**: DMARC Policy Evaluation — updated DMARC analyzer to treat `p=quarantine` as an active, passing protective policy (`ok`) rather than generating a spurious warning.
+* **Improved**: Dynamic DKIM Selector Auto-Detection — added pattern-based detection for date-based selectors (e.g. `YYYYMM`, `sYYYYMM`, `kYYYYMM`, and `YYYY`) generated by Virtualmin, cPanel, and OpenDKIM.
+* **Improved**: AI Chat Context Enrichment — AI Assistant is now aware of circular FCrDNS verification results, SMTP STARTTLS port 25 certificate details (validity, days to expiration, issuer CA, SANs matching), and the latest AI deliverability score/summary for real-time contextual queries.
 
 = 1.9.7 =
-* New: Native GitHub Release & Tag Updater — seamless 1-click updates directly from the WordPress admin plugins and updates dashboard. Automatically queries GitHub releases and git tags with transient caching, version details modal support, and safe folder renaming.
-* New: Update URI Header & WordPress.org toggle — added standard Update URI header and PN_MAILGUARD_IS_WPORG configuration flag for clean, zero-friction transition to WordPress.org directory.
-* Note: For WordPress.org submission, simply remove includes/class-updater.php; the loader automatically skips it with no code edits needed.
+* **New**: Native GitHub Release & Tag Updater — seamless 1-click updates directly from the WordPress admin plugins and updates dashboard. Automatically queries GitHub releases and git tags with transient caching, version details modal support, and safe folder renaming.
+* **New**: Update URI Header & WordPress.org toggle — added standard Update URI header and `PN_MAILGUARD_IS_WPORG` configuration flag for clean, zero-friction transition to WordPress.org directory.
+* **Note**: For WordPress.org submission, simply remove `includes/class-updater.php`; the loader automatically skips it with no code edits needed.
 
 = 1.9.6 =
-* New: Export DMARC & TLSRPT Reports (JSON) — added bulk export and per-report export buttons in the DMARC & TLS Aggregate Reports table. Downloads structured JSON including individual IP sender authentication and MTA-STS session breakdown records for easy sharing or external auditing.
-* Improved: System Information export now includes full itemized breakdown records for recent DMARC aggregate and TLSRPT reports.
+* **New**: Export DMARC & TLSRPT Reports (JSON) — added bulk export and per-report export buttons in the DMARC & TLS Aggregate Reports table. Downloads structured JSON including individual IP sender authentication and MTA-STS session breakdown records for easy sharing or external auditing.
+* **Improved**: System Information export now includes full itemized breakdown records for recent DMARC aggregate and TLSRPT reports.
 
 = 1.9.5 =
-* Fixed: False positive DKIM "MISSING" alerts caused by large DNSSEC responses (900+ bytes) and UDP packet fragmentation — added automatic DNS-over-HTTPS (DoH) fallback via Google and Cloudflare endpoints for TXT lookups across DKIM, DMARC, SPF, and MTA-STS.
-* Improved: Chunked TXT record reconstruction — properly concatenates 255-byte split entries for 2048-bit RSA DKIM keys.
+* **Fixed**: False positive DKIM "MISSING" alerts caused by large DNSSEC responses (900+ bytes) and UDP packet fragmentation — added automatic DNS-over-HTTPS (DoH) fallback via Google and Cloudflare endpoints for TXT lookups across DKIM, DMARC, SPF, and MTA-STS.
+* **Improved**: Chunked TXT record reconstruction — properly concatenates 255-byte split entries for 2048-bit RSA DKIM keys.
 
 = 1.9.4 =
-* Fixed: Transient DNS query failures causing false positive alerts (e.g. DKIM: MISSING) — added automatic retry mechanism with backoff across DKIM, DMARC, SPF, and MTA-STS DNS lookups.
-* Improved: DNS analyzer resilience — prevents temporary resolver packet loss or timeouts from triggering spurious email notifications.
+* **Fixed**: Transient DNS query failures causing false positive alerts (e.g. DKIM: MISSING) — added automatic retry mechanism with backoff across DKIM, DMARC, SPF, and MTA-STS DNS lookups.
+* **Improved**: DNS analyzer resilience — prevents temporary resolver packet loss or timeouts from triggering spurious email notifications.
 
 = 1.9.3 =
-* Improved: AI Deliverability Analysis — enabled Gemini native Structured Outputs (`responseMimeType: 'application/json'`) and increased output limit from 1,500 to 4,096 tokens, completely resolving "AI response could not be parsed" errors.
-* Improved: AI Resilient Parser — added robust fallback JSON extraction and explicit detection for token truncation (`finishReason === 'MAX_TOKENS'`).
-* Improved: AI Localization — enforced WordPress site locale across all generated analysis fields (summary, issue titles, descriptions, fixes, strengths, next steps).
-* Fixed: Timezone offset — explicitly saved `scan_date` and `created_at` using WordPress site timezone `current_time('mysql')` instead of database default UTC (`CURRENT_TIMESTAMP`), fixing the 2-hour time offset across all analyzers and log tables.
-* Fixed: DNS & IP Tools — added `get_mx_hosts()` to resolve bare domain names when testing port 25 STARTTLS encryption.
-* New: FCrDNS and SMTP TLS integrated into email alerts (`PN_Mailguard_Mailer`), strictly adhering to configured notification levels ("All issues", "Errors only" for expired TLS certs, "None").
-* New: Added FCrDNS warnings and TLS certificate expiration errors to global status bar and "Attention needed" top banner.
-* Updated: Italian translations (.pot, .po, .mo).
+* **Improved**: AI Deliverability Analysis — enabled Gemini native Structured Outputs (`responseMimeType: 'application/json'`) and increased output limit from 1,500 to 4,096 tokens, completely resolving "AI response could not be parsed" errors.
+* **Improved**: AI Resilient Parser — added robust fallback JSON extraction and explicit detection for token truncation (`finishReason === 'MAX_TOKENS'`).
+* **Improved**: AI Localization — enforced WordPress site locale across all generated analysis fields (summary, issue titles, descriptions, fixes, strengths, next steps).
+* **Fixed**: Timezone offset — explicitly saved `scan_date` and `created_at` using WordPress site timezone `current_time('mysql')` instead of database default UTC (`CURRENT_TIMESTAMP`), fixing the 2-hour time offset across all analyzers and log tables.
+* **Fixed**: DNS & IP Tools — added `get_mx_hosts()` to resolve bare domain names when testing port 25 STARTTLS encryption.
+* **New**: FCrDNS and SMTP TLS integrated into email alerts (`PN_Mailguard_Mailer`), strictly adhering to configured notification levels ("All issues", "Errors only" for expired TLS certs, "None").
+* **New**: Added FCrDNS warnings and TLS certificate expiration errors to global status bar and "Attention needed" top banner.
+* **Updated**: Italian translations (.pot, .po, .mo).
 
 = 1.9.2 =
-* New: FCrDNS (Forward-Confirmed Reverse DNS) circular verification — checks bidirectional alignment between mail server IP and PTR hostname (IP → PTR and PTR → IP) to satisfy Google and Outlook strict anti-spam requirements.
-* New: SMTP STARTTLS & SSL/TLS Certificate check on port 25 — connects directly to the mail server on port 25, negotiates STARTTLS encryption, verifies certificate expiration date (with days remaining), issuer CA, and validates SAN / Common Name matching.
-* New: Added interactive "SMTP STARTTLS & TLS Certificate Check (Port 25)" diagnostic card to DNS & IP Tools tab with live testing on demand.
-* New: FCrDNS and SMTP TLS statuses integrated into Email & MX Monitor dashboard card, recent scan log badges, and terminal-style console.
-* New: Integrated FCrDNS and SMTP TLS certificate findings into AI deliverability report, AI prompt context, and exported JSON report.
+* **New**: FCrDNS (Forward-Confirmed Reverse DNS) circular verification — checks bidirectional alignment between mail server IP and PTR hostname (IP → PTR and PTR → IP) to satisfy Google and Outlook strict anti-spam requirements.
+* **New**: SMTP STARTTLS & SSL/TLS Certificate check on port 25 — connects directly to the mail server on port 25, negotiates STARTTLS encryption, verifies certificate expiration date (with days remaining), issuer CA, and validates SAN / Common Name matching.
+* **New**: Added interactive "SMTP STARTTLS & TLS Certificate Check (Port 25)" diagnostic card to DNS & IP Tools tab with live testing on demand.
+* **New**: FCrDNS and SMTP TLS statuses integrated into Email & MX Monitor dashboard card, recent scan log badges, and terminal-style console.
+* **New**: Integrated FCrDNS and SMTP TLS certificate findings into AI deliverability report, AI prompt context, and exported JSON report.
 
 = 1.9.1 =
-* New: Complete 7-layer security verification across all reports, alerts, log history, and AI prompts (SPF, DMARC, DKIM, MTA-STS, DNSSEC, DNSBL, PTR/MX).
-* New: DNSSEC integration into email alerts — added DNSSEC status to alert subject, alert body summary, and detailed check sections.
-* New: DNSSEC integration into logger — added DNSSEC status and details to scan log rows and terminal-style output.
-* New: Database schema migration for `dnssec_data` column in AI results table.
-* New: Added "Empty Database (DMARC & TLS)" button with confirmation modal to reset all DMARC and TLSRPT tables in one click.
-* New: Rich itemized fetch summary lists for IMAP ingestion, detailing exact imported Report IDs and duplicate reports.
-* New: Pure PHP PKZIP unzipper with `gzinflate` for zero-dependency extraction of DMARC and TLSRPT archives.
-* Improved: Resilient Base64 MIME extractor supporting single-part DMARC emails and SpamAssassin headers.
+* **New**: Complete 7-layer security verification across all reports, alerts, log history, and AI prompts (SPF, DMARC, DKIM, MTA-STS, DNSSEC, DNSBL, PTR/MX).
+* **New**: DNSSEC integration into email alerts — added DNSSEC status to alert subject, alert body summary, and detailed check sections.
+* **New**: DNSSEC integration into logger — added DNSSEC status and details to scan log rows and terminal-style output.
+* **New**: Database schema migration for `dnssec_data` column in AI results table.
+* **New**: Added "Empty Database (DMARC & TLS)" button with confirmation modal to reset all DMARC and TLSRPT tables in one click.
+* **New**: Rich itemized fetch summary lists for IMAP ingestion, detailing exact imported Report IDs and duplicate reports.
+* **New**: Pure PHP PKZIP unzipper with `gzinflate` for zero-dependency extraction of DMARC and TLSRPT archives.
+* **Improved**: Resilient Base64 MIME extractor supporting single-part DMARC emails and SpamAssassin headers.
 
 = 1.9.0 =
-* New: DNSSEC Analyzer — authenticated DNSSEC validation via DoH (DNS-over-HTTPS) using Google and Cloudflare endpoints
-* New: Verifies DS (Delegation Signer) records, DNSKEY public keys, and the AD (Authenticated Data) validation flag
-* New: Integrated DNSSEC security checks into core scanner, daily WP-Cron background runs, and cached transient storage
-* New: Added DNSSEC status badge to global status bar and DNS Record Status section in Email & MX Monitor tab
-* New: Added DNSSEC Analyzer card to DNS & IP Tools tab with instant DoH analysis
-* New: Integrated DNSSEC Findings into AI deliverability analysis and AI Chat context (Google Gemini API)
-* New: Export / Support JSON report now includes DNSSEC configuration
-* New: Off-Canvas Contextual Documentation Drawer — interactive knowledge base for SPF, DMARC, DKIM, MTA-STS, DNSSEC, DNSBL, and IP/PTR
-* Improved: Capped DNS Record Status cards grid to max 4 columns in Email & MX Monitor with responsive breakpoints
-* New: Automated IMAP Email Ingestion — fetch DMARC aggregate XML and TLSRPT JSON report attachments (.zip, .gz, .xml, .json) automatically from an IMAP mailbox
-* New: Custom IMAP configuration — configurable host, port (993/143), encryption (SSL/TLS/Plain), username, encrypted password, and mailbox (e.g. INBOX)
-* New: Flexible post-ingestion actions — mark processed emails as read (\Seen) or automatically expunge (\Deleted) them
-* New: Interactive IMAP UI — added IMAP connection test, manual "Fetch Now" button, and last fetch statistics summary in DMARC/TLSRPT dashboard tabs
-* New: Automated scheduling — integrated IMAP report polling into WP-Cron (`pn_mailguard_fetch_reports_cron`)
+* **New**: DNSSEC Analyzer — authenticated DNSSEC validation via DoH (DNS-over-HTTPS) using Google and Cloudflare endpoints
+* **New**: Verifies DS (Delegation Signer) records, DNSKEY public keys, and the AD (Authenticated Data) validation flag
+* **New**: Integrated DNSSEC security checks into core scanner, daily WP-Cron background runs, and cached transient storage
+* **New**: Added DNSSEC status badge to global status bar and DNS Record Status section in Email & MX Monitor tab
+* **New**: Added DNSSEC Analyzer card to DNS & IP Tools tab with instant DoH analysis
+* **New**: Integrated DNSSEC Findings into AI deliverability analysis and AI Chat context (Google Gemini API)
+* **New**: Export / Support JSON report now includes DNSSEC configuration
+* **New**: Off-Canvas Contextual Documentation Drawer — interactive knowledge base for SPF, DMARC, DKIM, MTA-STS, DNSSEC, DNSBL, and IP/PTR
+* **Improved**: Capped DNS Record Status cards grid to max 4 columns in Email & MX Monitor with responsive breakpoints
+
+= 1.8.4 =
+* **New**: Automated IMAP Email Ingestion — fetch DMARC aggregate XML and TLSRPT JSON report attachments (.zip, .gz, .xml, .json) automatically from an IMAP mailbox
+* **New**: Custom IMAP configuration — configurable host, port (993/143), encryption (SSL/TLS/Plain), username, encrypted password, and mailbox (e.g. INBOX)
+* **New**: Flexible post-ingestion actions — mark processed emails as read (`\Seen`) or automatically expunge (`\Deleted`) them
+* **New**: Interactive IMAP UI — added IMAP connection test, manual "Fetch Now" button, and last fetch statistics summary in DMARC/TLSRPT dashboard tabs
+* **New**: Automated scheduling — integrated IMAP report polling into WP-Cron (`pn_mailguard_fetch_reports_cron`)
 
 = 1.8.3 =
-* New: DMARC Aggregate Report (RUA) processing — parse XML, GZIP, and ZIP aggregate reports natively in PHP
-* New: TLSRPT Report (RFC 8460) processing — parse JSON, GZIP, and ZIP TLS failure reports natively in PHP
-* New: Database schema migration — added dedicated `dmarc_reports`, `dmarc_records`, `tls_reports`, and `tls_records` storage tables
-* New: Dashboard UI — added DMARC Reports and TLSRPT Reports tabs with report summary cards, detailed record views, manual report uploads, and report deletion
-* Fixed: email alerts not sent for DMARC `warning` and MTA-STS `warning` statuses — `mtasts_warning` and `dmarc_warning` flags now trigger for all non-OK statuses
-* Fixed: email alerts not sent for DKIM `missing` status — `dkim_warning` flag now correctly includes `missing` status
-* Added: `pn_mailguard_alert_level` setting — choose notification level: All issues (default, warnings + errors), Errors only (DNSBL, SPF missing, DKIM errors/missing, scan failures), or None (disable email notifications)
-* Added: Notification level selector in onboarding wizard (Step 3)
-* Added: Notification level selector in Advanced tab under Alert Configuration
-* Changed: "Errors only" level now includes SPF missing and DKIM error/missing as real errors per industry standards; DMARC, MTA-STS, PTR, SPF warnings remain warnings
+* **New**: DMARC Aggregate Report (RUA) processing — parse XML, GZIP, and ZIP aggregate reports natively in PHP
+* **New**: TLSRPT Report (RFC 8460) processing — parse JSON, GZIP, and ZIP TLS failure reports natively in PHP
+* **New**: Database schema migration — added dedicated `dmarc_reports`, `dmarc_records`, `tls_reports`, and `tls_records` storage tables
+* **New**: Dashboard UI — added DMARC Reports and TLSRPT Reports tabs with report summary cards, detailed record views, manual report uploads, and report deletion
+
+= 1.8.2 =
+* **Fixed**: email alerts not sent for DMARC `warning` and MTA-STS `warning` statuses — `mtasts_warning` and `dmarc_warning` flags now trigger for all non-OK statuses
+* **Fixed**: email alerts not sent for DKIM `missing` status — `dkim_warning` flag now correctly includes `missing` status
+* **Added**: `pn_mailguard_alert_level` setting — choose notification level: All issues (default, warnings + errors), Errors only (DNSBL, SPF missing, DKIM errors/missing, scan failures), or None (disable email notifications)
+* **Added**: Notification level selector in onboarding wizard (Step 3)
+* **Added**: Notification level selector in Advanced tab under Alert Configuration
+* **Changed**: "Errors only" level now includes SPF missing and DKIM error/missing as real errors per industry standards; DMARC, MTA-STS, PTR, SPF warnings remain warnings
 
 = 1.8.1 =
 * Added: Single source of truth — new `build_report_data()` method centralises all data collection for AI analysis, AI chat, JSON export, and email alerts
@@ -298,21 +338,28 @@ Planned improvements for upcoming releases:
 * Removed: load_plugin_textdomain() manual call (WP handles it automatically since 4.6 for hosted plugins)
 
 = 1.7.5 =
-* Security: Gemini API key encrypted with AES-256-CBC before database storage
-* Security: API key sent via x-goog-api-key header instead of URL query string
-* Security: API key field shows ******** placeholder — actual key never visible
-* IPv6: DNSBL checks now detect IPv6 and show clear message (only 1 of 9 blacklists supports IPv6)
-* IPv6: WHOIS lookup now supports IPv6 addresses (rdap.org API)
-* IPv6: IP Monitor now accepts IPv6 (PTR/GeoIP/WHOIS work; DNSBL shows informative message)
-* IPv6: IP Analysis tool accepts IPv6 for PTR, GeoIP, WHOIS
-* Added: includes/class-crypto.php — AES-256-CBC encryption helper using WordPress SECURE_AUTH_KEY
+* **Security**: Gemini API key encrypted with AES-256-CBC before database storage
+* **Security**: API key sent via `x-goog-api-key` header instead of URL query string
+* **Security**: API key field shows `********` placeholder — actual key never visible
+* **IPv6**: DNSBL checks now detect IPv6 and show clear message (only 1 of 9 blacklists supports IPv6)
+* **IPv6**: WHOIS lookup now supports IPv6 addresses (rdap.org API)
+* **IPv6**: IP Monitor now accepts IPv6 (PTR/GeoIP/WHOIS work; DNSBL shows informative message)
+* **IPv6**: IP Analysis tool accepts IPv6 for PTR, GeoIP, WHOIS
+* Added: `includes/class-crypto.php` — AES-256-CBC encryption helper using WordPress SECURE_AUTH_KEY
 
 = 1.7.4 =
 * New: Export / Support tab — download full diagnostic JSON report for assistance or AI external analysis
 * New: Anonymize option in export — partially masks email and IP addresses for GDPR-safe sharing
 * New: GDPR disclaimer in Advanced tab — visible warning about Google Gemini API data transfer
-* Improved: Monitors tab AI sections shared with Export / Support tab (no duplication)
-* Bumped stable version to 1.7.4
+* New: 9 DNSBL blacklists (added Abusix, SPFBL, DroneBL, LashBack UBL)
+* New: Coloured terminal details — log entries are now colour-coded per line (green for CLEAN, red for LISTED, yellow for WARNINGS)
+* Improved: Onboarding wizard now clarifies that the IP monitor is separate from the auto-detected mail server IP
+* Improved: Monitors tab AI sections moved to Export / Support tab
+* Improved: Tooltip ℹ️ on monitor cards explains difference between Email and IP monitors
+* Fixed: AI Chat not working in Export / Support tab (JS class selection issue)
+* Fixed: Edit monitor buttons opening and immediately closing (double binding fix)
+* Fixed: Dead code removed from class-mailer.php (duplicate error check)
+* Fixed: Dead code removed from render_dashboard_js() (refreshLogs, duplicate diagnosis handlers)
 
 = 1.7.3 =
 * Added: External services section in readme with full disclosure of third-party API calls
@@ -440,4 +487,8 @@ Planned improvements for upcoming releases:
 * Rate limiting on manual scans to protect DNSBL servers
 * Automatic log cleanup after 30 days
 * Compatible with all WordPress SMTP plugins via wp_mail()
-* Full Italian translation included
+* Italian translations included
+
+== License ==
+
+GPLv2 or later — see [LICENSE](LICENSE)

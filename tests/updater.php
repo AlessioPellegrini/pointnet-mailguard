@@ -6,6 +6,10 @@ if (PHP_SAPI !== 'cli' || defined('ABSPATH')) {
 define('ABSPATH', __DIR__);
 define('PN_MAILGUARD_VERSION', '1.9.8');
 define('PN_MAILGUARD_PLUGIN_FILE', 'pointnet-mailguard/pointnet-mailguard.php');
+define('PN_MAILGUARD_PLUGIN_URL', 'https://example.test/');
+define('PN_MAILGUARD_MIN_PHP', '8.3');
+define('PN_MAILGUARD_MIN_WP', '7.0');
+define('PN_MAILGUARD_TESTED_WP', '7.1');
 
 function add_filter($hook, $callback, ...$args) { $GLOBALS['hooks'][$hook] = $callback; }
 function add_action($hook, $callback, ...$args) { add_filter($hook, $callback, ...$args); }
@@ -19,12 +23,18 @@ function get_bloginfo($key) { return '7.0'; }
 function home_url() { return 'https://example.test'; }
 function plugin_basename($file) { return $file; }
 function is_wp_error($result) { return false; }
-function wp_remote_retrieve_response_code($result) { return 200; }
+function wp_remote_retrieve_response_code($result) { return $result === false ? 503 : 200; }
 function wp_remote_retrieve_body($result) { return $result; }
 function wp_remote_get($url, $args) {
     ++$GLOBALS['http_calls'];
+    if (str_starts_with($url, 'https://raw.githubusercontent.com/')) {
+        return "== Changelog ==\n= 1.9.9 =\n* Report fixes\n= 1.9.8 =\n* Previous version\n";
+    }
+    if (!empty($GLOBALS['offline'])) return false;
     return json_encode(str_contains($url, '/tags?') ? $GLOBALS['tags'] : $GLOBALS['releases']);
 }
+function esc_html($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
+function __($value, $domain) { return $value; }
 
 function expect(bool $condition, string $label): void {
     if (!$condition) {
@@ -70,3 +80,21 @@ expect(!isset($cached), 'authorized manual recheck invalidates cache');
 $result = $read(clone $old);
 expect($http_calls === 4 && $result->response[$plugin]->new_version === '1.9.9', 'manual recheck finds update even when WordPress only reads list');
 expect($result->response[$plugin]->package === 'https://example.test/plugin.zip', 'Release asset preferred over same-version tag');
+
+PN_Mailguard_Updater::clear_cache(null);
+$releases[] = ['tag_name' => '2.0.0', 'prerelease' => true, 'zipball_url' => 'https://example.test/pre.zip'];
+$tags[] = ['name' => '2.0.0'];
+$tags[] = ['name' => '3.0.0-rc.1'];
+$result = $write(clone $old);
+expect($result->response[$plugin]->new_version === '1.9.9', 'prerelease and suffixed tags excluded');
+expect($result->response[$plugin]->requires === PN_MAILGUARD_MIN_WP, 'update declares minimum WordPress version');
+$details = $hooks['plugins_api'](false, 'plugin_information', (object) ['slug' => 'pointnet-mailguard']);
+expect($details->sections['changelog'] === '* Report fixes', 'details read changelog for the exact tag');
+expect($details->download_link === 'https://example.test/plugin.zip', 'details use same package as update');
+
+$saved = $cached;
+PN_Mailguard_Updater::clear_cache(null);
+$cached = $saved;
+$offline = true;
+$result = $write(clone $old);
+expect($result->response[$plugin]->new_version === '1.9.9', 'API failure preserves usable cached update');

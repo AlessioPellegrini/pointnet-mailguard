@@ -1,0 +1,4 @@
+/.gitattributes export-ignore
+/.github export-ignore
+/scripts export-ignore
+/tests export-ignore

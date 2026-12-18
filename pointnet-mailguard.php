@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: PointNet Mail Guard
- * Version: 1.9.11
+ * Version: 1.9.12
  * Description: Complete email deliverability monitoring. Checks DNSBL blacklists, PTR record and SMTP configuration natively in PHP — no external dependencies required.
  * Plugin URI: https://www.pointnet.it/
  * Author: PointNet
@@ -18,17 +18,20 @@
 if (!defined('ABSPATH')) exit;
 
 // Abort immediately if PHP version requirement is not met
-if (version_compare(PHP_VERSION, '8.3', '<')) {
+define('PN_MAILGUARD_MIN_PHP', '8.3');
+define('PN_MAILGUARD_MIN_WP', '7.0');
+define('PN_MAILGUARD_TESTED_WP', '7.2');
+if (version_compare(PHP_VERSION, PN_MAILGUARD_MIN_PHP, '<')) {
     add_action('admin_notices', function() {
         echo '<div class="notice notice-error"><p>'
-            . '<strong>PointNet Mail Guard</strong> requires PHP 8.3 or higher. '
+            . '<strong>PointNet Mail Guard</strong> requires PHP ' . esc_html(PN_MAILGUARD_MIN_PHP) . ' or higher. '
             . 'Your server is running PHP ' . esc_html(PHP_VERSION) . '.</p></div>';
     });
     return;
 }
 
 // --- Constants ---
-define('PN_MAILGUARD_VERSION',    '1.9.11');
+define('PN_MAILGUARD_VERSION',    '1.9.12');
 define('PN_MAILGUARD_IS_WPORG',    false); // Set to true if published on WordPress.org
 define('PN_MAILGUARD_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('PN_MAILGUARD_PLUGIN_URL', plugin_dir_url(__FILE__));

@@ -5,8 +5,8 @@ Monitor your mail server and any IP address against DNSBL blacklists — two ind
 **Contributors:** pointnet  
 **Tags:** security, blacklist, monitor, dnsbl, email deliverability  
 **Requires at least:** WordPress 7.0  
-**Tested up to:** 7.1  
-**Stable tag:** 1.9.11
+**Tested up to:** 7.2
+**Stable tag:** 1.9.12
 **Requires PHP:** 8.3  
 **License:** GPLv2 or later — see [LICENSE](LICENSE)
 
@@ -14,7 +14,7 @@ Monitor your mail server and any IP address against DNSBL blacklists — two ind
 
 ## Description
 
-PointNet Mail Guard is a complete email deliverability monitoring system for WordPress. It runs entirely in PHP with native functions — no Python, no exec(), no external dependencies.
+PointNet Mail Guard is a complete email deliverability monitoring system for WordPress. It runs in PHP without Python, Composer or shell commands; some features need PHP extensions and outbound network access.
 
 The plugin offers **two independent monitors** in a tabbed admin interface:
 
@@ -29,7 +29,7 @@ Developed by [PointNet](https://www.pointnet.it/).
 
 | Feature | IPv4 | IPv6 | Notes |
 |---|---|---|---|
-| DNSBL checks (9 blacklists) | ✅ | ❌ | Only SPFBL supports IPv6. 8 of 9 blacklists return NXDOMAIN. |
+| DNSBL checks (9 blacklists) | ✅ | ❌ | The plugin does not run DNSBL queries for IPv6. |
 | PTR (reverse DNS) | ✅ | ✅ | Native PHP function `gethostbyaddr()` |
 | GeoIP (ipwhois.app) | ✅ | ✅ | API supports both |
 | WHOIS (rdap.org) | ✅ | ✅ | API supports both |
@@ -44,9 +44,9 @@ Developed by [PointNet](https://www.pointnet.it/).
 - **API Key encryption**: Gemini API keys are encrypted with AES-256-CBC before storage in the database. The encryption key is derived from your WordPress `SECURE_AUTH_KEY` salt. Plaintext keys are automatically migrated on first use.
 - **Header-based API authentication**: API keys are sent via `x-goog-api-key` HTTP header instead of URL query string, preventing key leakage in server access logs.
 - **Keys never exposed in UI**: The admin interface shows only a placeholder when a key is configured — the actual key (plaintext or encrypted) is never sent to the browser.
-- **Full input sanitization**: All user inputs are sanitized with `sanitize_email()`, `sanitize_text_field()`, and `filter_var()` for IP addresses.
-- **CSRF protection via nonces**: Every AJAX handler and form submission validates a WordPress nonce.
-- **Capability checks**: All administrative actions require `manage_options` capability.
+- **Full input sanitization**: Settings inputs are validated or sanitized with `sanitize_email()`, `sanitize_text_field()`, and `filter_var()` for IP addresses.
+- **CSRF protection via nonces**: Plugin AJAX handlers and settings forms use WordPress nonces.
+- **Capability checks**: Plugin settings require `manage_options`; updates use WordPress update permissions.
 
 ## Features
 
@@ -56,7 +56,8 @@ Developed by [PointNet](https://www.pointnet.it/).
 - Shared vs dedicated server detection (mail and WordPress on same IP)
 - DNSBL checks against 9 blacklists: SpamCop, Barracuda, SORBS, UCEProtect L1, PSBL, Abusix, SPFBL, DroneBL, LashBack UBL
 - DNSBL results shown as colour-coded badge grid on Monitors tab
-- PTR (reverse DNS) verification with alert on missing record
+- PTR and forward-confirmed reverse DNS (FCrDNS) checks
+- SMTP STARTTLS on port 25, with certificate expiry, issuer and hostname checks
 - SPF Analyzer — full RFC 7208 analysis, 9 checks, provider detection
 - DMARC Analyzer — full RFC 7489 analysis, policy strength, SPF correlation
 - **DMARC Aggregate Report (RUA) parser** — XML, GZIP, and ZIP report processing with persistent DB storage and dashboard management
@@ -64,11 +65,11 @@ Developed by [PointNet](https://www.pointnet.it/).
 - **Automated IMAP Email Ingestion** — fetch and import DMARC (XML/ZIP/GZ) and TLSRPT (JSON/ZIP/GZ) reports automatically via IMAP with WP-Cron
 - **Export DMARC & TLSRPT Reports (JSON)** — download full aggregate and itemized breakdown reports (bulk or per-report) as structured JSON for easy audits and sharing
 - DKIM Analyzer — selector auto-detection, key type/length, test mode, hash algorithm
-- MTA-STS Analyzer (RFC 8461) — DNS record `_mta-sts`, policy JSON fetch, mode (enforce/testing/none), MX validation, max_age verification
+- MTA-STS Analyzer (RFC 8461) — DNS record `_mta-sts`, HTTPS text policy retrieval, and checks for mode, declared MX patterns and max_age. It does not compare the patterns with live MX records
 - **DNSSEC Analyzer** — authenticated DNSSEC validation via DoH (Google/Cloudflare) verifying DS, DNSKEY and AD validation flag
 - DMARC and DKIM quick check integrated into Email Monitor scanner
 - Recent scans with colour-coded badges for SPF, DMARC, DKIM, PTR, SERVER, DNSBL
-- IP Analysis tool — DNSBL, PTR, GeoIP and WHOIS lookup for any IPv4 address
+- IP Analysis tool — PTR, GeoIP and WHOIS for IPv4 and IPv6; DNSBL checks only for IPv4
 - GeoIP lookup — country, region, city, ISP and ASN via ipwhois.app
 - WHOIS lookup — IP block owner, range, organization via RDAP (rdap.org)
 - AI-powered deliverability analysis (Gemini API) — score, severity, issues, strengths, next steps
@@ -84,16 +85,19 @@ Developed by [PointNet](https://www.pointnet.it/).
 - Compatible with WP Mail SMTP, FluentSMTP, Easy WP SMTP and any SMTP plugin
 - Automatic log cleanup after 30 days
 - Uninstall data cleanup preference (keep or delete data)
-- Full Italian translation included
+- Italian translations included
 
 ## Requirements
 
 - WordPress 7.0+
 - PHP 8.3+
+- PHP DNS functions and outbound DNS for monitoring. External APIs and updates need outbound HTTPS. SMTP and IMAP tests need access to the configured servers and ports.
+- OpenSSL for credential encryption and TLS features. Zlib for GZIP and deflated ZIP reports. SimpleXML and ZipArchive are optional; the ZIP fallback requires the report as the first entry with sizes in its local header.
+- WP-Cron for scheduled scans and IMAP polling. Report imports accept up to 8 MiB of input and 15 MiB after decompression.
 
 ## Installation
 
-1. Upload the plugin folder to `/wp-content/plugins/` or install from the WordPress plugin directory.
+1. Upload the installable ZIP through Plugins → Add New → Upload Plugin, or copy the `pointnet-mailguard` folder into `/wp-content/plugins/`.
 2. Activate the plugin from the **Plugins** menu.
 3. Go to **PointNet Mail Guard** in the admin sidebar, enter your email address or IP in the respective tab, and click Save Settings.
 4. Click **Run Diagnosis Now** to perform the first check immediately.
@@ -102,14 +106,17 @@ The plugin will automatically schedule a daily scan via WP-Cron.
 
 ## External Services
 
-PointNet Mail Guard makes the following external HTTP requests, all initiated by the WordPress administrator:
+Depending on configuration, the plugin makes network requests during manual checks, scheduled tasks or WordPress update checks:
 
-- **v4.ident.me** — Automatically at startup. Retrieves the public IPv4 address of your WordPress server to detect shared vs. dedicated mail server setup.
-- **Google Gemini API** (generativelanguage.googleapis.com) — Only when an API key is configured. Provides AI-powered deliverability analysis and chat functionality.
-- **Google / Cloudflare DNS-over-HTTPS (DoH)** (dns.google / cloudflare-dns.com) — Used by the DNSSEC Analyzer for authenticated DNSSEC verification.
+- **v4.ident.me** — Returns the server’s public IPv4 address when needed to detect shared vs. dedicated mail server setup.
+- **Google Gemini API** (generativelanguage.googleapis.com) — Only when an API key is configured. Model listing, AI analysis and chat. Requests carry the API key in an HTTP header; analysis and chat can send diagnostic data and user prompts. Leave the key unset to disable these features.
+- **Google / Cloudflare DNS-over-HTTPS (DoH)** (dns.google / cloudflare-dns.com) — Receives DNS names and record types for DNSSEC analysis and DNS fallback.
 - **ipwhois.app** (GeoIP) — On-demand when using the IP Analysis tool in the DNS & IP Tools tab. Looks up geolocation data (country, region, city, ISP, ASN). Free tier, no API key required.
 - **rdap.org** (WHOIS) — On-demand when using the IP Analysis tool in the DNS & IP Tools tab. Looks up IP block ownership and registry information. Free REST API, no API key required.
-- **DNSBL servers** — On-demand during scans. Queries 9 DNSBL zones (SpamCop, Barracuda, SORBS, UCEProtect, PSBL, Abusix, SPFBL, DroneBL, LashBack) to check IP reputation. Standard DNS queries, no API keys required.
+- **DNSBL servers** — During manual or scheduled scans. Queries 9 DNSBL zones (SpamCop, Barracuda, SORBS, UCEProtect, PSBL, Abusix, SPFBL, DroneBL, LashBack) to check IP reputation. Standard DNS queries, no API keys required.
+- **GitHub** (`api.github.com`, `raw.githubusercontent.com` and GitHub download hosts) — This build checks public releases and tags, retrieves release notes and downloads updates. Update checks do not send mail reports or credentials.
+- **Monitored mail servers** — SMTP probes check the response and STARTTLS certificate without sending mail. MTA-STS checks retrieve `/.well-known/mta-sts.txt` over HTTPS from the monitored domain’s policy host.
+- **Configured IMAP server** — Manual fetch or optional scheduled polling authenticates with the mailbox credentials and downloads report attachments. Disable scheduled fetching to stop automatic polling; prefer an encrypted connection.
 
 ## Multisite Compatibility
 
@@ -119,7 +126,7 @@ This plugin has not been tested with WordPress Multisite. Use on a network insta
 
 ### Does it require Python or any server-side dependencies?
 
-No. The plugin runs entirely in PHP using native functions (`dns_get_record`, `gethostbyname`, `gethostbyaddr`, `filter_var`). No Python, no exec(), no shell commands. Works on any standard WordPress hosting.
+No Python or shell commands are needed. See Requirements for PHP extensions, DNS and outbound network access needed by individual features.
 
 ### What does SHARED server mean?
 
@@ -127,7 +134,7 @@ If your WordPress site and mail server share the same IP, a yellow notice is sho
 
 ### Which DNSBL blacklists are checked?
 
-SpamCop, Barracuda, SORBS, UCEProtect Level 1, PSBL, Abusix, SPFBL, DroneBL and LashBack UBL — 9 blacklists in total. Spamhaus is intentionally excluded — their terms prohibit use in distributed software without a paid license.
+SpamCop, Barracuda, SORBS, UCEProtect Level 1, PSBL, Abusix, SPFBL, DroneBL and LashBack UBL — 9 blacklists in total. Spamhaus is not queried by this plugin.
 
 ### Does it work with WP Mail SMTP or other SMTP plugins?
 
@@ -155,9 +162,14 @@ Planned improvements for upcoming releases:
 - **MTA-STS Analyzer section in Email Monitor card** — show MTA-STS status alongside SPF/DMARC/DKIM in scan terminal
 - **BIMI Analyzer** — Brand Indicators for Message Identification (logo verification in email clients)
 - **Dashboard Widget** — monitor status on the WordPress admin dashboard
-- **WordPress.org Submission Checklist** — when publishing to WordPress.org SVN, simply remove `includes/class-updater.php` and the `Update URI` header in `pointnet-mailguard.php` to let official WordPress.org infrastructure handle updates natively.
+- **WordPress.org Submission Checklist** — use the WordPress.org package variant, which excludes the GitHub updater and its Update URI header. Do not upload the GitHub package to WordPress.org.
 
 ## Changelog
+
+### 1.9.12
+* **Improved**: Aligned compatibility metadata, documentation and Italian localization catalogs.
+* **Improved**: GitHub updater filters experimental versions, keeps usable cached metadata on API errors and shows release notes from the tagged readme when no Release has notes.
+* **Fixed**: Uninstall clears scheduled jobs and GitHub update cache even when settings and reports are preserved.
 
 ### 1.9.11
 * Maintenance release to verify updates from a GitHub tag without a separate GitHub Release. No functional changes.
@@ -482,7 +494,7 @@ Planned improvements for upcoming releases:
 * Rate limiting on manual scans to protect DNSBL servers
 * Automatic log cleanup after 30 days
 * Compatible with all WordPress SMTP plugins via wp_mail()
-* Full Italian translation included
+* Italian translations included
 
 ## License
 
