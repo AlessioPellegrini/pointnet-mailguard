@@ -3,7 +3,7 @@ Contributors: pointnet
 Tags: security, blacklist, monitor, dnsbl, email deliverability
 Requires at least: 7.0
 Tested up to: 7.1
-Stable tag: 1.9.10
+Stable tag: 1.9.11
 Requires PHP: 8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -127,6 +127,9 @@ Planned improvements for upcoming releases:
 - WordPress.org Submission Checklist: When releasing on WordPress.org SVN, simply delete includes/class-updater.php and remove the Update URI header from pointnet-mailguard.php so updates are handled 100% natively by the official WordPress.org directory.
 
 == Changelog ==
+
+= 1.9.11 =
+* Maintenance release to verify updates from a GitHub tag without a separate GitHub Release. No functional changes.
 
 = 1.9.10 =
 * Fixed: The GitHub updater refreshes when WordPress rebuilds its update list, also contributes updates when WordPress reads the list, and bypasses its cache on manual rechecks. Both GitHub tags and Releases remain supported.
